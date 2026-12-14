@@ -1,6 +1,6 @@
 {
   "name": "coding-branch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Manage project questions and bring evidence back to the main decision.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

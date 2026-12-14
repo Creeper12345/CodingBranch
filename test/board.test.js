@@ -26,7 +26,7 @@ test('parallel branches merge as one frozen decision and retain their evidence',
   assert.throws(() => edit('merge', { ids, text: '不能提前汇入' }));
   for (const branchId of ids) {
     const taskId = read().branches.find((x) => x.id === branchId).tasks[0].id;
-    edit('task.edit', { taskId, branchId, done: true });
+    edit('task.edit', { taskId, branchId, done: true, basis: '已核对报告' });
     edit('branch.status', { branchId, state: 'paused' });
     edit('branch.status', { branchId, state: 'active' });
     assert.throws(() => edit('branch.finish', { branchId, finding: ' ' }));
@@ -70,7 +70,7 @@ test('MCP and board share a database, rejecting stale edits', (t) => {
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line).result);
-  assert.equal(results[1].tools.length, 8);
+  assert.equal(results[1].tools.length, 11);
   assert.equal(read().branches[0].title, '速度');
   assert.deepEqual(JSON.parse(results[3].content[0].text), read());
   assert.throws(
@@ -105,4 +105,57 @@ test('attaching a real fork later keeps the original checklist and rejects dupli
   assert.equal(branches[0].tasks[0].text, '实测');
   assert.equal(branches[0].from.turn, turn);
   assert.throws(() => edit('branch.add', params));
+});
+
+test('MCP review proposes a relation and never approves it or discloses raw tables', (t) => {
+  const { read, edit, p, home } = fixture(t);
+  const branchId = edit('branch.add', { title: '成本', goal: '能否控制成本？' }).changed;
+  const sourceId = edit('source.table', {
+    branchId,
+    name: '实验.tsv',
+    table: '\t价格\nA\tPRIVATE_VALUE\n',
+  }).changed;
+  assert.equal(read().sources[0].table, '\t价格\nA\tPRIVATE_VALUE\n');
+  const toId = edit('branch.finish', { branchId, finding: '预计 100 元' }).changed;
+  const fromId = edit('finding.add', {
+    branchId,
+    finding: '新价格为 120 元',
+    sourceIds: [sourceId],
+  }).changed;
+  const actions = [
+    ['review_context', {}],
+    ['get_project', {}],
+    [
+      'propose_relation',
+      { revision: read().revision, fromId, toId, kind: '覆盖', reason: '价格表更新' },
+    ],
+  ];
+  const input =
+    actions
+      .map(([name, args], i) =>
+        JSON.stringify({
+          id: i + 1,
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: { name, arguments: { id: p.id, ...args } },
+        }),
+      )
+      .join('\n') + '\n';
+  const out = spawnSync(process.execPath, ['plugins/coding-branch/mcp.mjs'], {
+    input,
+    encoding: 'utf8',
+    env: { ...process.env, CODINGBRANCH_HOME: home },
+  });
+  assert.equal(out.status, 0, out.stderr);
+  assert.doesNotMatch(out.stdout, /PRIVATE_VALUE/);
+  const responses = out.stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).result);
+  assert.ok(responses.every((r) => !r.isError));
+  assert.deepEqual(JSON.parse(responses[0].content[0].text).findings[1].citations, ['实验.tsv']);
+  assert.equal(read().relations[0].status, 'proposed');
+  assert.equal(read().branches[0].currentId, toId);
+  edit('relation.review', { edgeId: read().relations[0].id, accept: true });
+  assert.throws(() => edit('merge', { ids: [branchId], text: '赶紧上线' }));
 });

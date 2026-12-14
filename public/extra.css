@@ -1,0 +1,315 @@
+.twig {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.twig:only-child > .branch {
+  flex-shrink: 0;
+}
+.twig > .branch:last-child {
+  min-height: 260px;
+}
+.lanes:not(:has(.subWire)) > .twig > .branch {
+  height: 100%;
+}
+.subWire {
+  align-self: stretch;
+  width: auto;
+}
+.branchBar {
+  display: flex;
+  align-items: center;
+  background: #fbfcfb;
+  border-top: 1px solid #edf0ee;
+}
+.branchBar .nodeFoot {
+  border: 0;
+  flex: 1;
+  min-width: 0;
+  padding-inline: 16px;
+}
+.branchBar .nodeFoot .push,
+.branchBar .nodeFoot svg:last-child {
+  display: none;
+}
+.childBtn {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: #53715f;
+  padding: 12px 14px;
+  font-size: 12px;
+}
+.childBtn:hover,
+.task:hover {
+  color: var(--green);
+  background: var(--tint);
+}
+.task {
+  width: 100%;
+  border-radius: 6px;
+  align-items: center;
+  gap: 7px;
+}
+.task svg {
+  color: #aab8b0;
+}
+.task.verified svg {
+  color: var(--green);
+}
+.task small {
+  font-size: 11px;
+  white-space: nowrap;
+  margin-left: auto;
+}
+.task span {
+  min-width: 0;
+}
+.parentLink,
+.actions .parentLink {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.parentLink {
+  display: flex;
+  justify-content: flex-start;
+}
+.line {
+  flex-wrap: wrap;
+}
+.list h4 {
+  margin-top: 22px;
+}
+.row > svg {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.note {
+  margin-top: 14px;
+}
+.note.line {
+  gap: 8px;
+}
+.note .button {
+  font-size: 12px;
+}
+.frow strong,
+.edgePath strong {
+  display: block;
+  font-weight: 500;
+  line-height: 1.6;
+  margin-top: 5px;
+}
+.edgeEntry {
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+}
+.edgeEntry .actions {
+  margin-top: 8px;
+}
+.edgeEntry p {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.edgePath {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 75px minmax(0, 1fr);
+  align-items: stretch;
+}
+.edgePath button {
+  border-radius: 11px;
+  padding: 14px;
+  background: #f7faf8;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+}
+.edgePath button:hover {
+  border-color: #91bca9;
+}
+.direction {
+  align-self: center;
+  text-align: center;
+  color: var(--green);
+  font-size: 13px;
+}
+.direction b {
+  display: block;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1;
+}
+.direction.conflict {
+  color: #a44226;
+}
+select {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  max-width: 100%;
+  padding: 9px;
+  border: 1px solid #d1ddd5;
+  border-radius: 8px;
+  background: white;
+  font: inherit;
+  color: inherit;
+}
+.refCheck {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+.final {
+  font-weight: 500;
+  color: var(--green);
+}
+.more,
+.toolOutput {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.more summary,
+.toolOutput summary {
+  cursor: pointer;
+  color: var(--green);
+  font-size: 13px;
+}
+.more[open] summary,
+.toolOutput[open] summary {
+  margin-bottom: 12px;
+}
+.turnRow {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.turnRow .row {
+  border: 0;
+  padding: 3px 0;
+}
+.turnRow .actions {
+  margin-top: 10px;
+}
+.turnRow .button {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.outputItem,
+.answer {
+  margin-top: 17px;
+}
+.answer {
+  padding: 12px 14px;
+  background: #eef7f1;
+  color: #214d3c;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.prose,
+.outputItem pre,
+.toolOutput pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.prose {
+  margin-top: 8px;
+}
+.outputItem pre,
+.toolOutput pre {
+  max-height: 380px;
+  overflow: auto;
+  background: #f3f6f4;
+  border-radius: 9px;
+  padding: 14px;
+  font:
+    12px/1.7 ui-monospace,
+    monospace;
+}
+.gridPreview {
+  overflow: auto;
+  margin: 12px 0;
+  max-height: 380px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.gridPreview table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: pre;
+  font-size: 13px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.gridPreview td,
+.gridPreview th {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 14px;
+}
+.gridPreview th {
+  position: sticky;
+  top: 0;
+  background: #eef5f0;
+  color: #3e6351;
+  font-weight: 600;
+}
+.gridPreview tr:last-child td {
+  border-bottom: 0;
+}
+.gridPreview tr:hover {
+  background: #f9fbfa;
+}
+#reviewPrompt {
+  min-height: 155px;
+  margin-top: 16px;
+}
+.content .hint {
+  margin-top: 6px;
+}
+.content .actions + form {
+  margin-top: 16px;
+}
+@media (max-width: 750px) {
+  .twig {
+    position: relative;
+    width: 100%;
+  }
+  .twig > .lanes {
+    padding-left: 12px;
+    border-left: 1px solid #add2c0;
+  }
+  .twig .twig .lanes {
+    padding-left: 4px;
+  }
+  .twig > .branch:last-child {
+    min-height: 0;
+  }
+  .twig .subWire {
+    width: 100%;
+  }
+  .edgePath {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .direction b {
+    transform: rotate(90deg);
+  }
+  .edgePath button {
+    padding: 10px;
+  }
+  .content .line .inline {
+    white-space: normal;
+  }
+}
+
+.edgeBtn {
+  padding-inline: 8px;
+  color: var(--green);
+  white-space: nowrap;
+}
+.edgeBtn.warn {
+  color: #a44226;
+}

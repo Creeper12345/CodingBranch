@@ -1,13 +1,17 @@
 {
   "name": "codingbranch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first branching workspace for Codex conversations",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node src/server.js",
     "mcp": "node plugins/coding-branch/mcp.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "build:mac": "bash desktop/build.sh",
+    "desktop": "npm run build:mac && open dist/CodingBranch.app"
   }
 }

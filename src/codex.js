@@ -72,7 +72,7 @@ export async function withServer(action) {
   }
   try {
     await rpc('initialize', {
-      clientInfo: { name: 'codingbranch', title: 'CodingBranch', version: '0.1.0' },
+      clientInfo: { name: 'codingbranch', title: 'CodingBranch', version: '0.2.0' },
     });
     send({ method: 'initialized' });
     return await action(rpc);
@@ -124,6 +124,52 @@ function turnInfo(t) {
     reply: reply?.text?.slice(0, 500) || '',
   };
 }
+// Only return visible messages and results. Omit internal reasoning, tool arguments and binary blobs.
+export function visibleItem(item) {
+  const texts = (parts) =>
+    Array.isArray(parts)
+      ? parts
+          .filter((x) => ['text', 'input_text', 'output_text'].includes(x.type))
+          .map((x) => x.text)
+          .join('\n')
+      : typeof parts === 'string'
+        ? parts
+        : '';
+  switch (item.type) {
+    case 'userMessage':
+      return { kind: 'user', title: '你', body: texts(item.content) };
+    case 'agentMessage':
+      return {
+        kind: 'answer',
+        title: item.phase === 'commentary' ? 'Codex · 进展' : 'Codex',
+        body: item.text,
+      };
+    case 'commandExecution':
+      return {
+        kind: 'command',
+        title: '命令输出 · ' + (item.exitCode != null ? '退出码 ' + item.exitCode : item.status),
+        body: item.aggregatedOutput || '没有记录输出',
+        command: item.command,
+      };
+    case 'fileChange':
+      return { kind: 'files', title: '文件变更', body: item.changes.map((x) => x.path).join('\n') };
+    case 'mcpToolCall':
+      return {
+        kind: 'tool',
+        title: item.tool,
+        body:
+          texts(item.result?.content) ||
+          JSON.stringify(item.result?.structuredContent ?? item.error ?? '', null, 2),
+      };
+    case 'dynamicToolCall':
+      return { kind: 'tool', title: item.tool, body: texts(item.contentItems) };
+    case 'functionCallOutput':
+      return { kind: 'tool', title: item.name || '工具结果', body: texts(item.output) };
+    default:
+      return null;
+  }
+}
+
 export async function codexAction(store, a) {
   return withServer(async (rpc) => {
     if (a.type === 'threads') {
@@ -140,11 +186,40 @@ export async function codexAction(store, a) {
     const p = store.read(a.id);
     if (a.type === 'link') {
       const thread = await accountThread(rpc, a.threadId);
-      return store.edit(p.id, a.revision, { type: 'project.link', thread });
+      return store.edit(p.id, a.revision, {
+        type: a.branchId ? 'branch.link' : 'project.link',
+        branchId: a.branchId,
+        thread,
+      });
     }
-    const thread = a.branchId ? p.branches.find((x) => x.id === a.branchId)?.thread : p.thread;
-    check(thread, '请先关联 Codex 对话');
-    await accountThread(rpc, thread.id);
+    // Look up a specific citation without replacing a branch's fork origin.
+    const bound = a.branchId ? p.branches.find((x) => x.id === a.branchId)?.thread : p.thread;
+    const citation = a.citedThreadId && ['turns', 'items', 'pin'].includes(a.type);
+    check(citation || bound, '请先关联 Codex 对话');
+    const thread = await accountThread(rpc, citation ? a.citedThreadId : bound.id);
+    if (a.type === 'items' || a.type === 'pin') {
+      const turnId = uuid(a.turn);
+      const { data, nextCursor } = await rpc('thread/items/list', {
+        threadId: thread.id,
+        turnId,
+        sortDirection: 'asc',
+        limit: 40,
+        cursor: a.type === 'items' ? cursor(a.cursor) : null,
+      });
+      check(data.length && data.every((row) => row.turnId === turnId), '该轮对话内容不可用，请检查来源');
+      const items = data.map((row) => visibleItem(row.item)).filter((x) => x && x.body);
+      if (a.type === 'pin') {
+        return store.edit(p.id, a.revision, {
+          type: 'source.pin',
+          branchId: citation ? null : a.branchId,
+          threadId: thread.id,
+          turnId,
+          citedName: citation ? thread.name : null,
+          prompt: (items.find((it) => it.kind === 'user')?.body?.trim() || 'Codex 对话').slice(0, 300),
+        });
+      }
+      return { items, nextCursor };
+    }
     if (a.type === 'turns') {
       const { data, nextCursor } = await rpc('thread/turns/list', {
         threadId: thread.id,
@@ -154,11 +229,16 @@ export async function codexAction(store, a) {
       });
       return { rows: data.map(turnInfo), nextCursor };
     }
-    check(a.type === 'fork' && !a.branchId, '不能执行该操作');
+    check(a.type === 'fork', '不能执行该操作');
     check(a.revision === p.revision, '项目已更新，请刷新后重试', 409);
     const existing = a.attachId ? p.branches.find((b) => b.id === uuid(a.attachId)) : null;
     check(
-      !a.attachId || (existing && !existing.thread && !existing.merged && existing.state !== 'done'),
+      !a.attachId ||
+        (existing &&
+          (existing.parentId ?? null) === (a.branchId ?? null) &&
+          !existing.thread &&
+          !existing.merged &&
+          existing.state !== 'done'),
       '该支线不能重复关联',
     );
     const title = str(existing?.title ?? a.title, 60, true),
@@ -190,6 +270,7 @@ export async function codexAction(store, a) {
         thread: { id: child },
         from,
         attachId: a.attachId,
+        parentId: a.branchId ?? null,
       });
     } catch (e) {
       throw new Error('Codex 已创建 ' + child + '，关联失败，请保留此 ID。' + e.message);

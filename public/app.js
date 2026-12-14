@@ -1,3 +1,9 @@
+import { renderItem, renderOutput } from './output.js';
+let parentId = null,
+  bindingId = null,
+  selectedRef = null,
+  outputPage = null,
+  taskContext = null;
 import icons from './icons.js';
 
 const $ = (q) => document.querySelector(q);
@@ -39,7 +45,7 @@ const badge = (b) =>
 const find = (id) => p.branches.find((b) => b.id === id);
 const unresolved = () => p.branches.filter((b) => b.state !== 'done');
 const finished = () => p.branches.filter((b) => b.state === 'done');
-const ready = () => finished().filter((b) => !b.merged);
+const ready = () => finished().filter((b) => !b.merged && !outdated(finding(b.currentId)));
 const link = (t) =>
   `<a class="button" href="codex://threads/${e(t.id)}">${ico('ArrowUpRight')}在 Codex 中打开</a>`;
 function tell(msg) {
@@ -85,9 +91,16 @@ function render() {
   root.innerHTML = `<aside>
     <div class="brand"><img src="/mark.svg" width="31" alt="">CodingBranch</div>
     <button class="chooser" data-act="projects">${ico('FolderOpen', 18)}<strong>${e(p.name)}</strong>${ico('ChevronsUpDown', 15)}</button>
-    <nav>${menu('map', 'Network', '项目图')}${menu('pending', 'Inbox', '待解决', unresolved().length)}${menu('results', 'BookOpen', '结论库', finished().length)}</nav>
+    <nav>${menu('map', 'Network', '项目图')}${menu('pending', 'Inbox', '待解决', unresolved().length)}${menu('evidence', 'Layers', '对话与证据', p.sources.length)}${menu('results', 'BookOpen', '结论库', p.findings.length)}${menu('relations', 'Waypoints', '结论关系', p.relations.length)}</nav>
     <div class="sideTitle">项目支线 ${mini('add', 'Plus', '新建支线')}</div>
-    <div class="sideList">${p.branches.map((b) => `<button class="sideNode" data-act="detail" data-id="${b.id}"><span class="symbol ${b.state}">${ico({ active: 'CircleDot', paused: 'CirclePause', todo: 'CircleDashed', done: 'CircleCheck' }[b.state], 16)}</span><span>${e(b.title)}</span></button>`).join('') || btn('add', 'Plus', '记录第一个问题', 'nav')}</div>
+    <div class="sideList">${
+      flatten()
+        .map(
+          ({ b, depth }) =>
+            `<button style="padding-left:${12 + Math.min(depth, 5) * 12}px" class="sideNode" data-act="detail" data-id="${b.id}"><span class="symbol ${b.state}">${ico({ active: 'CircleDot', paused: 'CirclePause', todo: 'CircleDashed', done: 'CircleCheck' }[b.state], 16)}</span><span>${e(b.title)}</span></button>`,
+        )
+        .join('') || btn('add', 'Plus', '记录第一个问题', 'nav')
+    }</div>
     <div class="asideFoot">${btn('help', 'CircleHelp', '使用帮助', 'nav')}
       <button data-act="codex" class="connection"><span class="terminal">${ico('Terminal', 19)}</span><span>Codex<span class="sub"><i class="light ${cli ? 'ok' : ''}"></i>${!cli ? '未检测到 CLI' : p.thread ? '主线已关联' : '本机可用'}</span></span>${ico('ChevronRight', 15)}</button>
     </div>
@@ -96,11 +109,11 @@ function render() {
   <main>
     <header>${mini('nav', 'PanelLeft', '切换侧栏')}<span class="sep"></span>
       <button class="crumb" data-act="projects">${e(p.name)}</button>${p.demo ? '<span class="demo">示例</span>' : ''}
-      <span class="here">${ico('ChevronRight', 14)}${{ map: '项目图', pending: '待解决', results: '结论库' }[page]}</span>
+      <span class="here">${ico('ChevronRight', 14)}${{ map: '项目图', pending: '待解决', results: '结论库', evidence: '对话与证据', relations: '结论关系' }[page]}</span>
       <div class="push"></div>${btn('export', 'Download', '导出', 'export')}
       ${btn('add', 'Plus', '新建支线', 'primary')}
     </header>
-    ${page === 'map' ? mapView() : listView()}
+    ${page === 'map' ? mapView() : page === 'evidence' ? sourcesView() : page === 'relations' ? relationsView() : listView()}
   </main>`;
   const area = $('.scroller');
   if (area) {
@@ -109,27 +122,69 @@ function render() {
   }
   adjust();
 }
+const kids = (id) => p.branches.filter((b) => b.parentId === id);
+function flatten(id = null, depth = 0) {
+  return kids(id).flatMap((b) => [{ b, depth }, ...flatten(b.id, depth + 1)]);
+}
+const refsFor = (b) =>
+  p.sources.filter((s) => s.branchId === b.id || findingsFor(b).some((f) => f.sourceIds.includes(s.id)));
+const findingsFor = (b) => p.findings.filter((f) => f.branchId === b.id);
+const forStep = (t) => p.findings.filter((f) => f.taskIds.includes(t.id));
 function steps(b) {
   return b.tasks
-    .map(
-      (t) => `<label class="task ${t.done ? 'checked' : ''}">
-    <input type="checkbox" data-task="${t.id}" data-branch="${b.id}" ${t.done ? 'checked' : ''} ${b.merged ? 'disabled' : ''}>
-    <span class="box">${ico('Check', 12)}</span><span>${e(t.text)}</span></label>`,
-    )
+    .map((t) => {
+      const refs = forStep(t);
+      return `<button type="button" class="task ${t.done ? 'verified' : ''}" data-act="stepInfo" data-id="${t.id}">
+   ${ico(t.done ? 'CircleCheck' : refs.length ? 'FileCheck2' : 'Circle', 15)}<span>${e(t.text)}</span>
+   ${refs.length ? `<small>${refs.length} 条结论</small>` : t.done ? '<small>已核对</small>' : ''}</button>`;
+    })
     .join('');
+}
+function tree(id = null) {
+  return `<section class="lanes">${kids(id)
+    .map((b) => {
+      const hasKids = kids(b.id).length;
+      return `<div class="twig">${branchNode(b, p.branches.indexOf(b))}${hasKids ? '<div class="wires subWire"></div>' + tree(b.id) : ''}</div>`;
+    })
+    .join('')}</section>`;
+}
+function branchEdges(b) {
+  const ids = new Set(findingsFor(b).map((f) => f.id));
+  return p.relations.filter((r) => ids.has(r.from) || ids.has(r.to));
+}
+function branchEdgeButton(b) {
+  const edges = branchEdges(b);
+  if (!edges.length) return '';
+  const pending = edges.filter((r) => r.status === 'proposed').length;
+  const conflict = edges.some((r) => r.status === 'confirmed' && r.kind === '冲突');
+  const label = conflict
+    ? '有冲突'
+    : pending
+      ? pending + ' 条待审'
+      : edges.length === 1
+        ? edges[0].kind
+        : edges.length + ' 条关系';
+  return btn(
+    'branchEdges',
+    'Waypoints',
+    label,
+    'childBtn edgeBtn' + (conflict || pending ? ' warn' : ''),
+    b.id,
+    '查看这条支线的结论关系',
+  );
 }
 function branchNode(b, i) {
   const done = b.tasks.filter((t) => t.done).length;
-  return `<article class="branch ${b.state}">
+  return `<article data-node="${b.id}" class="branch ${b.state}">
     <button class="nodeHead" data-act="detail" data-id="${b.id}">
       <div class="nodeMeta"><span class="bid">${ico('GitBranch', 15)}支线 ${String(i + 1).padStart(2, '0')}</span>${badge(b)}</div>
       <h3>${e(b.title)}</h3><p>${e(b.goal)}</p>
     </button>
     <div class="checks">${steps(b) || btn('detail', 'Plus', '添加步骤', 'emptyTask', b.id)}</div>
-    <button class="nodeFoot" data-act="detail" data-id="${b.id}">
-      ${b.state === 'done' ? ico('FileCheck2', 15) + '查看结论' : b.thread ? ico('MessagesSquare', 15) + '已关联对话' : ico('ListChecks', 16) + done + ' / ' + b.tasks.length + ' 步'}
+    <div class="branchBar"><button class="nodeFoot" data-act="detail" data-id="${b.id}">
+      ${findingsFor(b).length ? ico('FileCheck2', 15) + findingsFor(b).length + ' 条结论' : b.thread ? ico('MessagesSquare', 15) + '查看对话' : ico('ListChecks', 16) + done + '/' + b.tasks.length + ' 已核对'}
       <span class="push"></span>${ico('ArrowRight', 16)}
-    </button>
+    </button>${branchEdgeButton(b)}${btn('child', 'GitFork', '再分支', 'childBtn', b.id, '在这条支线下继续分支')}</div>
   </article>`;
 }
 function mapView() {
@@ -148,9 +203,7 @@ function mapView() {
         </button>
         ${
           n
-            ? `<div class="wires top"></div><section class="lanes">
-          ${p.branches.map(branchNode).join('')}
-        </section><div class="wires bottom"></div>
+            ? `<div class="wires top"></div>${tree()}<div class="wires bottom"></div>
         <button class="mergeNode" data-act="merge"><span class="join">${ico('GitMerge', 21)}</span>
           <span><strong>汇入主线</strong><small>${count ? count + ' 条结论待汇入' : p.decisions.length ? '已有 ' + p.decisions.length + ' 条决策，查看记录' : '完成支线后，在这里做决定'}</small></span>${ico('ChevronRight', 17)}
         </button>`
@@ -167,22 +220,29 @@ function mapView() {
 }
 function adjust() {
   const board = $('.board');
-  if (!board) return;
-  const cards = [...document.querySelectorAll('.branch')];
-  const wireWidth = $('.wires')?.offsetWidth || 0;
-  const center = wireWidth / 2;
-  for (const [i, el] of [...document.querySelectorAll('.wires')].entries()) {
+  if (!board || matchMedia('(max-width:750px)').matches) return;
+  for (const el of board.querySelectorAll('.wires')) {
+    const bottom = el.classList.contains('bottom');
+    const w = el.offsetWidth,
+      center = w / 2;
+    const cards = bottom
+      ? [...board.querySelectorAll('.branch')].filter((c) => !kids(c.dataset.node).length)
+      : [...el.nextElementSibling.querySelectorAll(':scope > .twig > .branch')];
+    const rect = el.getBoundingClientRect();
     const paths = cards
-      .map((card, j) => {
-        const x = card.offsetLeft - el.offsetLeft + card.offsetWidth / 2;
-        const d = `M ${center} 0 C ${center} 41 ${x} 13 ${x} 55`;
-        return `<path d="${d}" ${i && !p.branches[j].merged ? 'stroke-dasharray="4 5"' : ''}/><circle cx="${x}" cy="55" r="3.4"/>`;
+      .map((card) => {
+        const r = card.getBoundingClientRect();
+        const x = (r.left + r.width / 2 - rect.left) / zoom;
+        const y = bottom ? (rect.bottom - r.bottom) / zoom : 56;
+        const d = `M ${center} 0 C ${center} 41 ${x} 13 ${x} 56 V ${y}`;
+        return `<path d="${d}" ${bottom && !find(card.dataset.node).merged ? 'stroke-dasharray="4 5"' : ''}/><circle cx="${x}" cy="${y}" r="3.4"/>`;
       })
       .join('');
-    el.innerHTML = `<svg width="100%" height="56" viewBox="0 0 ${wireWidth} 56" preserveAspectRatio="none" aria-hidden="true">${paths}<circle class="junction" cx="${center}" cy="0" r="4"/></svg>`;
+    el.innerHTML = `<svg width="100%" height="56" viewBox="0 0 ${w} 56" preserveAspectRatio="none" aria-hidden="true">${paths}<circle class="junction" cx="${center}" cy="0" r="4"/></svg>`;
   }
 }
 function listView() {
+  if (page === 'results') return findingsView();
   const pending = page === 'pending';
   const arr = pending ? unresolved() : finished();
   return `<div class="scroller"><section class="list">
@@ -238,16 +298,17 @@ function mainDialog() {
   );
 }
 function branchForm(b = null, anchor = null) {
+  if (b?.id) parentId = b.parentId;
   active = b?.id;
   const mode = anchor ? 'fork' : b ? 'editBranch' : 'add';
   popup(
     anchor ? '从这轮对话分叉' : b ? '编辑支线' : '新建支线',
     `<form data-job="${mode}">
-    <div class="note">${anchor ? '分叉点　' + e(anchor.prompt) : '主线　' + e(p.goal)}</div>
+    <div class="note">${anchor ? '分叉点　' + e(anchor.prompt) : parentId ? '上级支线　' + e(find(parentId).title) : '主线　' + e(p.goal)}</div>
     ${field('支线标题', 'title', b?.title, '例如：搜索速度会变慢吗？')}
     ${field('这条支线要弄清什么，帮你做什么决定？', 'goal', b?.goal, '例如：模拟高峰流量，看搜索能否在一秒内返回。', 280, true)}
     ${b || anchor ? '' : field('下一步（可选）', 'step', '', '先做一件具体的事', 160, false, true)}
-    ${anchor ? '<p class="hint">将在 Codex 新建独立对话，继承到这一轮为止的历史。仍使用原工作目录，不会自动发消息或运行任务。</p>' : !b ? btn('codex', 'GitFork', p.thread ? '改从历史轮次分叉' : '改从 Codex 对话分叉', 'inline') : ''}
+    ${anchor ? '<p class="hint">将在 Codex 新建独立对话，继承到这一轮为止的历史。仍使用原工作目录，不会自动发消息或运行任务。</p>' : !b ? btn('chooseFork', 'GitFork', '改从历史轮次分叉', 'inline') : ''}
     ${submit(anchor ? '确认创建 Codex 分支' : b ? '保存' : '创建支线')}</form>`,
   );
 }
@@ -255,36 +316,45 @@ function detail(id) {
   const b = find(id);
   active = id;
   const locked = !!b.merged;
+  const subs = kids(id);
+  const ctx = b.parentId ? find(b.parentId) : p;
   popup(
     '支线详情',
     `<div class="line">${badge(b)}${locked ? '' : btn('editBranch', 'Pencil', '编辑', 'inline', id)}</div>
-    <h2 class="question">${e(b.title)}</h2><p>${e(b.goal)}</p>
-    ${
-      locked
-        ? ''
-        : `<div class="actions">${b.state !== 'active' ? btn('status', 'Play', b.state === 'todo' ? '开始推进' : '继续推进', 'button', 'active') : ''}
-    ${!['done', 'paused'].includes(b.state) ? btn('status', 'Pause', '挂起', 'button', 'paused') : ''}
-    ${btn('finish', 'FileCheck2', b.state === 'done' ? '修改结论' : '记录结论', 'primary', id)}</div>`
-    }
-    ${!b.thread && !locked && b.state !== 'done' ? btn('attach', 'GitFork', '从主线对话分叉到这条支线', 'inline', b.id) : ''}
-    ${
-      b.thread
-        ? `<section class="section"><h4>Codex 对话</h4><p class="hint">从「${e(b.from.label)}」分叉</p>
-      <div class="actions">${link(b.thread)}${btn('branchHistory', 'History', '读最新记录', 'button', id)}${btn('copyGoal', 'Copy', '复制目标', 'button', id)}</div></section>`
-        : ''
-    }
-    <section class="section"><h4>推进步骤</h4>
-      ${b.tasks.map((t) => `<div class="stepLine">${steps({ ...b, tasks: [t] })}${locked ? '' : mini('deleteTask', 'Trash2', '删除步骤', t.id)}</div>`).join('')}
-      ${locked ? '' : `<form data-job="step" class="stepForm"><input name="text" required maxlength="160" placeholder="添加下一步" aria-label="添加下一步"><button class="button" type="submit">添加</button></form>`}
-    </section>
-    ${
-      b.finding || b.remaining
-        ? `<section class="section"><h4>${b.state === 'done' ? '结论卡' : '已记录的信息'}</h4>
-      <p>${e(b.finding)}</p>${b.evidence ? `<h4>证据</h4>${evidence(b.evidence)}` : ''}
-      ${b.remaining ? `<h4>还差什么</h4><p>${e(b.remaining)}</p>` : ''}
-      <div class="actions">${locked ? btn('record', 'BookOpen', '查看主线决策', 'button', b.merged) : b.state === 'done' ? btn('merge', 'GitMerge', '汇入主线', 'primary') : ''}</div></section>`
-        : ''
-    }`,
+ ${b.parentId ? btn('detail', 'CornerDownRight', ctx.title, 'inline parentLink', b.parentId) : ''}
+ <h2 class="question">${e(b.title)}</h2><p>${e(b.goal)}</p>
+ <div class="actions">${btn('child', 'GitFork', '再分支', 'button', id)}
+ ${
+   locked
+     ? btn('record', 'BookOpen', '查看主线决策', 'button', b.merged)
+     : `
+ ${b.state !== 'active' ? btn('status', 'Play', b.state === 'todo' ? '开始推进' : '继续推进', 'button', 'active') : ''}
+ ${!['done', 'paused'].includes(b.state) ? btn('status', 'Pause', '挂起', 'button', 'paused') : ''}
+ ${btn('finish', 'FileCheck2', '记录结论', 'primary', id)}`
+ }</div>
+ ${subs.length ? `<section class="section"><h4>子支线</h4>${subs.map((x) => btn('detail', 'GitBranch', x.title, 'inline parentLink', x.id)).join('')}</section>` : ''}
+ <section class="section"><h4>对话与证据</h4>
+ ${b.from ? `<p class="hint">从「${e(b.from.label)}」分叉</p>` : ''}
+ <div class="actions">${
+   b.thread
+     ? link(b.thread) +
+       btn('branchHistory', 'History', '查看运行结果', 'button', id) +
+       btn('copyGoal', 'Copy', '复制目标', 'button', id)
+     : locked
+       ? ''
+       : btn('bind', 'Link2', '关联已有对话', 'button', id) +
+         (b.state !== 'done' && ctx.thread
+           ? btn('attach', 'GitFork', '从上级对话分叉', 'button', id)
+           : '')
+ }
+ ${btn('importTable', 'Upload', '导入表格', 'button', id)}</div>${refsFor(b).map(sourceRow).join('')}</section>
+ <section class="section"><h4>待核对的问题</h4>
+ ${steps(b)}
+ ${locked ? '' : `<form data-job="step" class="stepForm"><input name="text" required maxlength="160" placeholder="还需要验证什么？" aria-label="添加下一步"><button class="button" type="submit">添加</button></form>`}
+ </section>
+ <section class="section"><h4>结论与依据</h4>${findingsFor(b).reverse().map(findingRow).join('') || `<p>${e(b.remaining || '还没有记录结论。')}</p>`}
+ ${!locked && b.state === 'done' ? btn('merge', 'GitMerge', '汇入主线', 'primary') : ''}</section>`,
+    true,
   );
 }
 function evidence(text) {
@@ -296,20 +366,21 @@ function mergeDialog() {
   popup(
     '汇入主线',
     `<p>${e(p.goal)}</p>
+    ${finished().some((b) => !b.merged && outdated(finding(b.currentId))) ? '<div class="note">已被覆盖或纠正的收尾结论暂不汇入，请先在原支线记录最新结论。</div>' : ''}
     ${
       ready().length
         ? `<form data-job="merge">
       ${ready()
         .map(
           (b) => `<label class="choice"><input name="cards" type="checkbox" value="${b.id}" checked>
-        <span><strong>${e(b.title)}</strong><p>${e(b.finding)}</p>${b.remaining ? `<small>待解决　${e(b.remaining)}</small>` : ''}</span>
+        <span><strong>${e(b.title)}</strong><p>${e(b.finding)}</p>${related(finding(b.currentId)).some((r) => r.kind === '冲突') ? '<p class="error">有冲突或待审核的冲突建议，汇入前请核对</p>' : ''}${b.remaining ? `<small>待解决　${e(b.remaining)}</small>` : ''}</span>
       </label>`,
         )
         .join('')}
       ${field('看过这些结论后，主线下一步怎么做？', 'text', '', '写下决定和理由', 2000, true)}
       <p class="hint">汇入后会保留结论快照并锁定已选支线。可复制到主线对话，不会自动发送。</p>
       ${submit('确认汇入')}</form>`
-        : '<div class="note">还没有可汇入的新结论。打开支线，选择「记录结论」即可完成支线。</div>'
+        : '<div class="note">还没有可汇入的新结论。打开支线，选择「记录结论」并标为收尾结论即可完成支线。</div>'
     }
     ${history()}`,
   );
@@ -322,40 +393,48 @@ function decision(id) {
     ${d.cards
       .map(
         (c) => `<section class="section"><strong>${e(c.title)}</strong><p>${e(c.finding)}</p>
-    ${c.evidence ? evidence(c.evidence) : ''}${c.remaining ? `<p>待解决　${e(c.remaining)}</p>` : ''}</section>`,
+    ${(c.refs || []).map(sourceRow).join('')}${(c.links || []).map((r) => `<p>${e(r.description)} · ${e(r.reason)}</p>`).join('')}${c.evidence ? evidence(c.evidence) : ''}${c.remaining ? `<p>待解决　${e(c.remaining)}</p>` : ''}</section>`,
       )
       .join('')}
     <div class="actions">${btn('copy', 'Copy', '复制给主线', 'primary', id)}${p.thread ? link(p.thread) : ''}</div>`,
   );
 }
-async function pick(type = 'threads', query = '', cursor = null, branchId = null) {
-  popup(type === 'threads' ? '关联主线对话' : '读取对话', `<p>正在读取本机 Codex…</p>`);
+async function pick(type = 'threads', query = '', cursor = null, branchId = null, citation = null) {
+  popup(type === 'threads' ? '关联对话' : '读取对话', `<p>正在读取本机 Codex…</p>`);
   let result;
   try {
-    result = await api(type, { query, cursor, branchId });
+    result = await api(type, { query, cursor, branchId, citedThreadId: citation?.id });
   } catch (err) {
     if (modal.open) popup('无法读取对话', `<p>${e(err.message)}</p>`);
     return;
   }
   if (!modal.open) return;
-  picker = { type, query, cursor, branchId, ...result };
+  picker = { type, query, cursor, branchId, citation, ...result };
   const threads = type === 'threads';
-  const t = branchId ? find(branchId)?.thread : p.thread;
+  const t = citation || (branchId ? find(branchId)?.thread : p.thread);
   popup(
-    threads ? '关联主线对话' : branchId ? '支线对话记录' : '选择分叉点',
+    threads
+      ? citation
+        ? '从其他对话收录'
+        : bindingId
+          ? '关联支线对话'
+          : '关联主线对话'
+      : '对话与运行结果',
     `
     ${
       threads
         ? `<form data-job="search" class="stepForm"><input type="search" name="query" placeholder="按对话标题搜索" maxlength="120" value="${e(query)}"><button type="submit" class="button">搜索</button></form>
-    <p class="hint">仅读取本机当前账号的未归档对话。选择后关联主线，不会修改原对话。</p>`
-        : `<h3>${e(t.name)}</h3><div class="actions">${link(t)}</div><p class="hint">最新轮次在前，长消息仅显示节选。${branchId ? '' : '点击已完成的一轮，在这里分叉。'}</p>`
+    <p class="hint">仅读取本机当前账号的未归档对话。${citation ? '可以引用其中的几轮，不会改变项目或支线的对话关联。' : '选择后只建立关联，不会修改原对话。'}</p>`
+        : `<h3>${e(t.name)}</h3><div class="actions">${link(t)}</div><p class="hint">选择一轮查看输出和数据表，${citation ? '收录后可以在任意支线引用。' : '也可以从已完成的一轮继续分叉。'}</p>`
     }
     ${
       result.rows
         .map((r, i) =>
           threads
             ? `<button class="row" data-act="link" data-id="${i}"><strong>${e(r.name)}</strong><small>${e(r.source)} · ${e(r.cwd)}</small></button>`
-            : `<button class="row" data-act="anchor" data-id="${i}" ${branchId || r.status !== 'completed' ? 'disabled' : ''}><small>${r.time ? date(r.time * 1000) : ''} · ${r.status === 'completed' ? '已完成' : '暂不可分叉'}</small><strong>${e(r.prompt)}</strong><p>${e(r.reply)}</p></button>`,
+            : `<div class="turnRow"><button class="row" data-act="output" data-id="${i}"><small>${r.time ? date(r.time * 1000) : ''} · ${r.status === 'completed' ? '已完成' : '未完成'}</small><strong>${e(r.prompt)}</strong><p>${e(r.reply)}</p></button>
+ <div class="actions">${btn('output', 'TextSearch', '查看输出', 'button', i)}${btn('pin', 'Link2', '收录为证据', 'button', i)}
+ ${!citation && r.status === 'completed' ? btn('anchor', 'GitFork', attachId ? '从这里关联' : '从这里分叉', 'button', i) : ''}</div></div>`,
         )
         .join('') || '<p>没有找到记录。</p>'
     }
@@ -369,13 +448,46 @@ function exportProject() {
     p.goal,
     ...p.branches.flatMap((b) => [
       '## ' + b.title + ' · ' + states[b.state],
+      b.parentId ? '上级支线　' + find(b.parentId).title : '',
       b.goal,
-      ...b.tasks.map((t) => '- [' + (t.done ? 'x' : ' ') + '] ' + t.text),
+      ...b.tasks.map(
+        (t) => '- [' + (t.done ? 'x' : ' ') + '] ' + t.text + (t.basis ? '　核对依据　' + t.basis : ''),
+      ),
       b.finding,
       b.evidence,
       b.remaining,
       ...(b.thread ? ['codex://threads/' + b.thread.id] : []),
     ]),
+    ...p.findings.map((f) =>
+      [
+        '### ' + find(f.branchId).title + ' · ' + f.question,
+        f.answer,
+        ...find(f.branchId)
+          .tasks.filter((t) => f.taskIds.includes(t.id))
+          .map((t) => '对应步骤　' + t.text),
+        f.evidence,
+        f.remaining,
+        ...p.sources
+          .filter((r) => f.sourceIds.includes(r.id))
+          .map(
+            (r) => r.prompt + (r.threadId ? ' · codex://threads/' + r.threadId + ' · ' + r.turnId : ''),
+          ),
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    ),
+    ...p.relations.map(
+      (r) =>
+        finding(r.from).answer +
+        ' → ' +
+        r.kind +
+        ' → ' +
+        finding(r.to).answer +
+        '（' +
+        (r.status === 'confirmed' ? '已确认' : '待审核') +
+        '） ' +
+        r.reason,
+    ),
     ...p.decisions.map((d) => d.markdown),
   ]
     .filter(Boolean)
@@ -395,14 +507,18 @@ async function act(a, id) {
       return render();
     case 'map':
     case 'pending':
+    case 'evidence':
+    case 'relations':
     case 'results':
       page = a;
       showNav = false;
-      return render();
+      render();
+      $('.scroller')?.scrollTo(0, 0);
+      return;
     case 'projects':
       return popup(
         '切换项目',
-        `${projects.map((x) => `<button class="row line" data-act="switch" data-id="${x.id}"><strong>${e(x.name)} ${x.demo ? ' · 示例' : ''}</strong>${x.id === p.id ? ico('Check') : ''}</button>`).join('')}<div class="actions">${btn('new', 'FolderPlus', '新建项目', 'primary')}</div>`,
+        `${projects.map((x) => `<button class="row line" data-act="switch" data-id="${x.id}"><strong>${e(x.name)} ${x.demo ? ' · 示例' : ''}</strong>${x.id === p.id ? ico('Check') : ''}</button>`).join('')}<div class="actions">${btn('new', 'FolderPlus', '新建项目', 'primary') + btn('sample', 'Layers', '新建证据示例', 'button')}</div>`,
       );
     case 'switch':
       modal.close();
@@ -418,7 +534,9 @@ async function act(a, id) {
       return projectForm(true);
     case 'detail':
       return detail(id);
+    case 'child':
     case 'add':
+      parentId = a === 'child' ? id : null;
       return branchForm();
     case 'editBranch':
       return branchForm(find(id));
@@ -427,21 +545,8 @@ async function act(a, id) {
     case 'status':
       await save('branch.status', { branchId: active, state: id });
       return detail(active);
-    case 'deleteTask':
-      await save('task.remove', { branchId: active, taskId: id });
-      return detail(active);
-    case 'finish': {
-      const b = find(id);
-      active = id;
-      return popup(
-        '记录结论',
-        `<form data-job="finish"><div class="note">${e(b.goal)}</div>
-        ${field('验证后，得到了什么结论？', 'finding', b.finding, '用一句话说清你发现了什么', 3000, true)}
-        ${field('证据（可选）', 'evidence', b.evidence, '实验链接、文件路径或对照记录', 1500, false, true)}
-        ${field('还有什么没解决？（可选）', 'remaining', b.remaining, '记录限制或后续需要验证的问题', 1500, true, true)}
-        ${submit('保存并完成支线')}</form>`,
-      );
-    }
+    case 'finish':
+      return findingForm(id);
     case 'merge':
       return mergeDialog();
     case 'record':
@@ -466,31 +571,44 @@ async function act(a, id) {
         '使用帮助',
         `<h3>从一个问题开始</h3><p>点左上角的项目名新建项目。每条支线写清要做什么，以及它能帮你做出哪个决定。</p>
       <h3>从对话分叉</h3><p>点左下角 Codex 关联已有主线，选一轮已结束的对话。多次选择同一轮即可创建平行支线。打开支线后，复制目标到新对话继续。</p>
-      <h3>带着结论回来</h3><p>打开支线记录结论，在画布下方选「汇入主线」。复制后由你发送到原对话。</p>
+      <h3>对照结果核对进度</h3><p>支线右下角可继续分支。在对话中选择「查看输出」，收录相关轮次。点步骤只会打开详情，核对后填写依据再确认，可随时撤销，已汇入的快照除外。</p>
+      <h3>带着结论回来</h3><p>同一条结论可以引用多轮对话、对应多个步骤。「结论关系」显示版本变化和冲突。选中「作为本支线收尾结论」后即可汇入主线，复制后由你发送到原对话。</p>
       <h3>快捷操作</h3><p>拖动画布平移，用底部控件缩放。按 Esc 关闭窗口。数据保存在本机，可导出 Markdown。</p>`,
       );
-    case 'attach':
     case 'codex':
+    case 'chooseFork':
+    case 'bind':
+    case 'attach':
+    case 'branchHistory': {
       attachId = a === 'attach' ? id : null;
-      draft =
-        modal.open && modal.querySelector('form[data-job=add]')
-          ? Object.fromEntries(new FormData(modal.querySelector('form')))
-          : null;
-      if (!cli)
-        return popup(
-          '连接 Codex',
-          '<p>请安装 Codex CLI 并登录，确认终端可执行 codex --version，然后重启工作台。未连接时仍可管理问题和结论。</p>',
-        );
-      return pick(p.thread ? 'turns' : 'threads');
-    case 'branchHistory':
-      return pick('turns', '', null, id);
+      draft = a === 'chooseFork' ? Object.fromEntries(new FormData(modal.querySelector('form'))) : null;
+      bindingId =
+        a === 'bind' || a === 'branchHistory'
+          ? id
+          : a === 'attach'
+            ? find(id).parentId
+            : a === 'chooseFork'
+              ? parentId
+              : null;
+      if (!cli) return popup('连接 Codex', '<p>请安装 Codex CLI 并登录，然后重启工作台。</p>');
+      if (a === 'bind' || !(bindingId ? find(bindingId) : p).thread) return pick('threads');
+      return pick('turns', '', null, bindingId);
+    }
     case 'first':
     case 'next':
-      return pick(picker.type, picker.query, a === 'first' ? null : picker.nextCursor, picker.branchId);
+      return pick(
+        picker.type,
+        picker.query,
+        a === 'first' ? null : picker.nextCursor,
+        picker.branchId,
+        picker.citation,
+      );
     case 'link':
-      await save('link', { threadId: picker.rows[id].id });
-      return pick('turns');
+      if (picker.citation) return pick('turns', '', null, null, picker.rows[id]);
+      await save('link', { threadId: picker.rows[id].id, branchId: bindingId });
+      return pick('turns', '', null, bindingId);
     case 'anchor':
+      parentId = picker.branchId;
       picker.anchor = picker.rows[id];
       if (attachId) {
         const b = find(attachId);
@@ -498,7 +616,7 @@ async function act(a, id) {
           '关联已有支线',
           `<form data-job="fork"><h3>${e(b.title)}</h3><p>${e(b.goal)}</p>
         <div class="note">分叉点　${e(picker.anchor.prompt)}</div>
-        <p class="hint">将保留已有步骤并创建独立的 Codex 对话，仍使用主线目录。不会自动发消息。</p>
+        <p class="hint">将保留已有步骤并创建独立的 Codex 对话，仍使用上级对话的工作目录。不会自动发消息。</p>
         ${submit('确认创建 Codex 分支')}</form>`,
         );
       }
@@ -523,6 +641,8 @@ async function act(a, id) {
       render();
       return;
     }
+    default:
+      return extraAction(a, id);
   }
 }
 async function submitForm(form) {
@@ -546,20 +666,30 @@ async function submitForm(form) {
     case 'fork': {
       const id =
         job === 'fork'
-          ? await save('fork', { ...fields, attachId, turn: picker.anchor.id, cursor: picker.cursor })
-          : await save('branch.add', { ...fields, tasks: fields.step?.trim() ? [fields.step] : [] });
+          ? await save('fork', {
+              ...fields,
+              branchId: picker.branchId,
+              attachId,
+              turn: picker.anchor.id,
+              cursor: picker.cursor,
+            })
+          : await save('branch.add', {
+              ...fields,
+              parentId,
+              tasks: fields.step?.trim() ? [fields.step] : [],
+            });
       page = 'map';
       showNav = false;
       render();
       if (job === 'fork') return detail(id);
       modal.close();
       document
-        .querySelector('.branch:last-child')
+        .querySelector('.branch[data-node="' + id + '"]')
         ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
       return;
     }
     case 'search':
-      return pick('threads', fields.query);
+      return pick('threads', fields.query, null, null, picker.citation);
     case 'editBranch':
       await save('branch.edit', { branchId: active, ...fields });
       return detail(active);
@@ -568,11 +698,10 @@ async function submitForm(form) {
       detail(active);
       modal.querySelector('input[name=text]').focus();
       return;
-    case 'finish':
-      await save('branch.finish', { branchId: active, ...fields });
-      return detail(active);
     case 'merge':
       return decision(await save('merge', { ids: data.getAll('cards'), text: fields.text }));
+    default:
+      return extraSubmit(job, fields, data);
   }
   modal.close();
 }
@@ -617,14 +746,6 @@ modal.addEventListener('submit', (ev) => {
 modal.addEventListener('cancel', (ev) => {
   if (busy) ev.preventDefault();
 });
-document.addEventListener('change', (ev) => {
-  const { task, branch } = ev.target.dataset;
-  if (task)
-    run(async () => {
-      await save('task.edit', { branchId: branch, taskId: task, done: ev.target.checked });
-      if (modal.open) detail(branch);
-    });
-});
 root.addEventListener('pointerdown', (ev) => {
   const area = ev.target.closest('.stage .scroller');
   if (
@@ -660,3 +781,370 @@ window.addEventListener('focus', () => refresh().catch(() => {}));
 load(localStorage.getItem('project')).catch((err) => {
   root.textContent = err.message;
 });
+
+const finding = (id) => p.findings.find((f) => f.id === id);
+const related = (f) => p.relations.filter((r) => r.from === f.id || r.to === f.id);
+const outdated = (f) =>
+  related(f).some((r) => r.to === f.id && r.status === 'confirmed' && ['纠正', '覆盖'].includes(r.kind));
+const refType = (s) => (s.demo ? '示例对话' : s.table || s.localTable ? '数据表' : 'Codex');
+function sourceRow(s) {
+  const count = p.findings.filter((f) => f.sourceIds.includes(s.id)).length;
+  return `<button class="row" data-act="source" data-id="${s.id}"><small>${refType(s)} · ${e(s.citedName || find(s.branchId)?.title || '主线')} · ${count} 条结论</small><strong>${e(s.prompt)}</strong></button>`;
+}
+function findingRow(f) {
+  const branch = find(f.branchId),
+    n = related(f).length;
+  const state = outdated(f)
+    ? '已被修订'
+    : branch.state === 'done' && branch.currentId === f.id
+      ? '收尾结论'
+      : '阶段结论';
+  return `<button class="row frow" data-act="finding" data-id="${f.id}">
+ <small>${e(branch.title)} · ${state}</small><strong>${e(f.question)}</strong>
+ <p>${e(f.answer)}</p>
+ <small>${f.sourceIds.length} 个来源　${f.taskIds.length} 个步骤　${n} 条关系</small></button>`;
+}
+function sourcesView() {
+  return `<div class="scroller"><section class="list">
+ <div class="line"><h2>对话与证据</h2>${btn('importTable', 'Upload', '导入表格', 'button')}</div>
+ <h4>已关联对话</h4><div class="actions">${btn('codex', 'MessagesSquare', p.thread ? '主线对话' : '关联主线对话', 'button')}${btn('cite', 'Link2', '从其他对话收录', 'button')}
+ ${p.branches
+   .filter((b) => b.thread)
+   .map((b) => btn('branchHistory', 'MessagesSquare', b.title, 'button parentLink', b.id))
+   .join('')}</div>
+ <h3>已收录的来源</h3>
+ ${p.sources.map(sourceRow).join('') || `<p>在对话里查看某轮输出，再选「收录为证据」。</p>${p.demo ? btn('sample', 'Layers', '新建带数据表的示例', 'inline') : ''}`}
+ </section></div>`;
+}
+function findingsView() {
+  return `<div class="scroller"><section class="list">
+ <div class="line"><h2>结论库</h2>${btn('newFinding', 'Plus', '记录结论', 'primary')}</div>
+ ${p.findings.slice().reverse().map(findingRow).join('') || '<p>从支线详情或证据页记录一条结论。</p>'}
+ <div class="actions">${btn('relations', 'Waypoints', '查看关系', 'button')}${btn('merge', 'GitMerge', '汇入主线', 'button')}</div>
+ ${history()}</section></div>`;
+}
+function relationRow(r) {
+  const node = (f) =>
+    `<button data-act="finding" data-id="${f.id}"><small>${e(find(f.branchId).title)}</small><strong>${e(f.answer)}</strong></button>`;
+  return `<div class="edgeEntry">
+  <div class="edgePath">${node(finding(r.from))}<span class="direction ${r.kind === '冲突' ? 'conflict' : ''}">${e(r.kind)}<b>${r.kind === '冲突' ? '↔' : '→'}</b></span>${node(finding(r.to))}</div>
+  <p>${e(r.reason)}</p><div class="actions">
+  ${r.status === 'proposed' ? btn('accept', 'Check', '采纳建议', 'primary', r.id) + btn('reject', 'X', '忽略', 'button', r.id) : '<small>已确认</small>' + btn('removeEdge', '', '移除关系', 'inline', r.id)}
+  </div></div>`;
+}
+function relationsView() {
+  const pending = p.relations.filter((r) => r.status === 'proposed'),
+    confirmed = p.relations.filter((r) => r.status === 'confirmed');
+  return `<div class="scroller"><section class="list">
+ <div class="line"><h2>结论关系</h2>${btn('newEdge', 'Plus', '建立关系', 'primary')}</div>
+ <div class="note line"><span>让 Codex 比较结论，找出需要核对的变化。</span>${btn('review', 'Sparkles', '用 Skill 审阅', 'button')}</div>
+ ${pending.length ? '<h3>待审核</h3>' + pending.map(relationRow).join('') : ''}
+ <h3>已确认 · ${confirmed.length}</h3>
+ ${confirmed.map(relationRow).join('') || '<p>选择两条结论，说明哪一条纠正、覆盖或支持了另一条。</p>'}
+ ${p.demo && !p.relations.length ? btn('sample', 'Layers', '新建带结论关系的示例', 'inline') : ''}
+ </section></div>`;
+}
+function showFinding(id) {
+  const f = finding(id),
+    b = find(f.branchId);
+  popup(
+    '结论详情',
+    `${btn('detail', 'GitBranch', b.title, 'inline parentLink', b.id)}
+ <h2>${e(f.question)}</h2><p class="answer">${e(f.answer)}</p>
+ ${f.evidence ? evidence(f.evidence) : ''}${f.remaining ? `<p>尚待解决　${e(f.remaining)}</p>` : ''}
+ ${f.taskIds.length ? `<section class="section"><h4>对应步骤</h4>${steps({ ...b, tasks: b.tasks.filter((t) => f.taskIds.includes(t.id)) })}</section>` : ''}
+ <section class="section"><h4>证据来源</h4>${
+   p.sources
+     .filter((s) => f.sourceIds.includes(s.id))
+     .map(sourceRow)
+     .join('') || '<p class="hint">未关联对话或表格</p>'
+ }</section>
+ <section class="section"><div class="line"><h4>与其他结论的关系</h4>${btn('newEdge', 'Plus', '建立关系', 'inline', id)}</div>${related(f).map(relationRow).join('')}</section>`,
+    true,
+  );
+}
+function newEdge(id) {
+  if (p.findings.length < 2) return popup('建立关系', '<p>需要先记录至少两条结论。</p>');
+  const options = (selected) =>
+    p.findings
+      .map(
+        (f, i) =>
+          `<option value="${f.id}" ${selected === f.id ? 'selected' : ''}>${i + 1} · ${e(f.answer.slice(0, 110))}</option>`,
+      )
+      .join('');
+  const left = id || p.findings.at(-1).id;
+  popup(
+    '建立结论关系',
+    `<form data-job="edge">
+ <label class="field">这条结论<select name="fromId">${options(left)}</select></label>
+ <label class="field">如何影响另一条结论<select name="kind">${['纠正', '覆盖', '冲突', '包含', '补充', '支持'].map((label) => `<option>${label}</option>`).join('')}</select></label>
+ <label class="field">另一条结论<select name="toId">${options(p.findings.find((f) => f.id !== left).id)}</select></label>
+ ${field('判断依据', 'reason', '', '两次验证哪里不同？哪个结果应该保留？', 800, true)}
+ <p class="hint">确认纠正或覆盖后，旧结论仍可查阅，但不能再次作为当前结论汇入。</p>${submit('确认关系')}</form>`,
+  );
+}
+function findingForm(id, sourceId = null, taskId = null) {
+  const b = find(id);
+  active = id;
+  if (!b || b.merged) return chooseBranch(sourceId);
+  const checkboxes = (name, items, selected) =>
+    items
+      .map(
+        ([key, label]) =>
+          `<label class="refCheck"><input type="checkbox" name="${name}" value="${key}" ${selected === key ? 'checked' : ''}>${e(label)}</label>`,
+      )
+      .join('');
+  popup(
+    '记录结论',
+    `<form data-job="finding">
+ ${field('解决了什么问题？', 'question', b.tasks.find((x) => x.id === taskId)?.text || b.title, '', 280)}
+ ${field('得出了什么结论？', 'finding', '', '写下结论和适用条件', 3000, true)}
+ ${
+   b.tasks.length
+     ? `<h4>对应步骤 · 可多选</h4>${checkboxes(
+         'tasks',
+         b.tasks.map((t) => [t.id, t.text]),
+         taskId,
+       )}`
+     : ''
+ }
+ <h4>来源 · 可选多轮对话或表格</h4>
+ ${
+   checkboxes(
+     'sources',
+     p.sources.map((s) => [
+       s.id,
+       (s.citedName || find(s.branchId)?.title || refType(s)) + ' · ' + s.prompt.slice(0, 84),
+     ]),
+     sourceId,
+   ) || '<p class="hint">在「对话与证据」先收录来源，也可填写下面的证据。</p>'
+ }
+ <details class="more"><summary>补充证据和未解决的问题</summary>
+ ${field('其他证据', 'evidence', '', '实验链接或记录', 1500, false, true)}
+ ${field('还有什么没解决？', 'remaining', '', '写下需要验证的限制', 1500, true, true)}</details>
+ <label class="refCheck final"><input name="final" type="checkbox">作为本支线收尾结论，完成支线</label>
+ <p class="hint">原有结论会保留。选择对应步骤不会替你核对完成情况。</p>
+ ${submit('保存结论')}</form>`,
+    true,
+  );
+}
+function chooseBranch(sourceId = null) {
+  selectedRef = sourceId;
+  popup(
+    '选择要记录结论的支线',
+    p.branches
+      .filter((b) => !b.merged)
+      .map((b) => btn('whichBranch', 'GitBranch', b.title, 'row', b.id))
+      .join('') || btn('add', 'Plus', '新建支线', 'primary'),
+  );
+}
+function stepDialog(id) {
+  const b = p.branches.find((x) => x.tasks.some((t) => t.id === id)),
+    task = b.tasks.find((t) => t.id === id);
+  taskContext = { branchId: b.id, taskId: id };
+  const refs = forStep(task);
+  popup(
+    '核对步骤',
+    `${btn('detail', 'GitBranch', b.title, 'inline parentLink', b.id)}
+ <h2>${e(task.text)}</h2><div class="note">${task.done ? '已人工核对　' + e(task.basis || '未记录核对依据') : refs.length ? '已有相关结论，仍待核对' : '待核对'}</div>
+ ${refs.map(findingRow).join('')}
+ ${
+   b.merged
+     ? ''
+     : `<div class="actions">${btn('stepFinding', 'Plus', '补充结论', 'button')}
+ ${task.done ? btn('reopen', 'RotateCw', '撤销完成', 'button') : ''}
+ ${refs.length || task.done ? '' : btn('deleteTask', 'Trash2', '删除步骤', 'inline', id)}</div>
+ ${
+   task.done
+     ? ''
+     : `<form data-job="verify">
+ ${field('核对依据', 'basis', '', '你检查了什么，为什么认为这一步已完成？', 600, true)}
+ ${submit('确认这一步已完成')}</form>`
+ }`
+ }
+ ${task.history?.length ? `<details class="more"><summary>变更记录</summary>${task.history.map((h) => `<p>${date(h.time)} · ${h.done ? '核对完成　' + e(h.basis) : '撤销完成'}</p>`).join('')}</details>` : ''}`,
+    true,
+  );
+}
+async function showOutput(index, sourceId = null, cursor = null) {
+  const source = p.sources.find((s) => s.id === sourceId);
+  const branchId = source ? source.branchId : picker.branchId;
+  const turn = source ? source.turnId : picker.rows[index].id;
+  const citedThreadId = source ? (source.citedName ? source.threadId : null) : picker.citation?.id;
+  const threadId = citedThreadId || (branchId ? find(branchId) : p).thread?.id;
+  const saved = source || p.sources.find((s) => turn && s.turnId === turn && s.threadId === threadId);
+  const prompt = source ? source.prompt : picker.rows[index].prompt;
+  const extras = saved ? p.findings.filter((f) => f.sourceIds.includes(saved.id)) : [];
+  popup(saved?.table ? '数据表' : '对话输出', `<p>读取中…</p>`, true);
+  let body = '',
+    next = null;
+  if (source?.table)
+    body = renderOutput(source.table, source.prompt.toLowerCase().endsWith('.tsv') ? 'tsv' : 'csv');
+  else if (source?.demo)
+    body = renderItem({ kind: 'answer', title: '模拟回复 · 示例数据', body: source.output });
+  else {
+    try {
+      const response = await api('items', { branchId, turn, cursor, citedThreadId });
+      body = response.items.map(renderItem).join('') || '<p>本页没有可显示的文本。</p>';
+      next = response.nextCursor;
+    } catch (error) {
+      body = `<p class="error">${e(error.message)}</p>`;
+    }
+  }
+  if (!modal.open) return;
+  outputPage = { index, sourceId, next };
+  popup(
+    saved?.table ? '数据表' : '对话输出',
+    `<h3>${e(prompt)}</h3>
+ <div class="actions">${!source ? btn('backTurns', 'ArrowLeft', '返回轮次', 'button') : ''}
+ ${saved ? btn('fromSource', 'FileCheck2', '提炼结论', 'primary', saved.id) : btn('pin', 'Link2', '收录为证据', 'primary', index)}
+ ${!source && !picker.citation && picker.rows[index].status === 'completed' ? btn('anchor', 'GitFork', '从这里分叉', 'button', index) : ''}
+ ${source && !extras.length ? btn('unpin', 'Trash2', '移除来源', 'inline', source.id) : ''}</div>
+ ${body}${next ? btn('moreItems', 'ArrowDown', '下一页输出', 'button') : ''}
+ ${cursor ? btn('firstItems', 'RotateCw', '回到开头', 'button') : ''}
+ ${extras.length ? '<h4>这份证据支持的结论</h4>' + extras.map(findingRow).join('') : ''}`,
+    true,
+  );
+}
+async function extraAction(a, id) {
+  switch (a) {
+    case 'cite':
+      if (!cli) return popup('连接 Codex', '<p>请安装 Codex CLI 并登录，然后重启工作台。</p>');
+      return pick('threads', '', null, null, {});
+    case 'sample': {
+      const proj = await api('sample');
+      page = 'map';
+      zoom = 1;
+      modal.close();
+      return load(proj.id);
+    }
+    case 'output':
+      return showOutput(id);
+    case 'source':
+      return showOutput(null, id);
+    case 'moreItems':
+    case 'firstItems':
+      return showOutput(
+        outputPage.index,
+        outputPage.sourceId,
+        a === 'moreItems' ? outputPage.next : null,
+      );
+    case 'backTurns':
+      return pick('turns', '', picker.cursor, picker.branchId, picker.citation);
+    case 'pin': {
+      await save('pin', {
+        turn: picker.rows[id].id,
+        branchId: picker.branchId,
+        citedThreadId: picker.citation?.id,
+      });
+      return showOutput(id);
+    }
+    case 'unpin':
+      return popup(
+        '移除来源',
+        `<form data-job="unpin"><input type="hidden" name="sourceId" value="${id}"><p>仅从项目中移除，不会删除原始对话或文件。</p>${submit('确认移除')}</form>`,
+      );
+    case 'importTable':
+      active = id || null;
+      return popup(
+        '导入数据表',
+        `<form data-job="upload"><label class="field">CSV 或 TSV 文件<input type="file" name="file" required accept=".csv,.tsv"></label><p class="hint">支持 UTF-8 编码，最多 60 KB。保存一份本地副本，不会上传或跟随原文件变化。</p>${submit('导入并预览')}</form>`,
+      );
+    case 'stepInfo':
+      return stepDialog(id);
+    case 'stepFinding':
+      return findingForm(taskContext.branchId, null, taskContext.taskId);
+    case 'reopen':
+      await save('task.edit', { ...taskContext, done: false });
+      return stepDialog(taskContext.taskId);
+    case 'deleteTask':
+      return popup(
+        '删除步骤',
+        `<form data-job="removeTask"><p>确认删除这一步及其核对记录？</p>${submit('确认删除')}</form>`,
+      );
+    case 'newFinding':
+      return chooseBranch();
+    case 'whichBranch':
+      return findingForm(id, selectedRef);
+    case 'fromSource':
+      return chooseBranch(id);
+    case 'finding':
+      return showFinding(id);
+    case 'newEdge':
+      return newEdge(id);
+    case 'branchEdges':
+      return popup(
+        '结论关系',
+        '<h3>' + e(find(id).title) + '</h3>' + branchEdges(find(id)).map(relationRow).join(''),
+        true,
+      );
+    case 'removeEdge':
+    case 'reject':
+    case 'accept':
+      if (a === 'removeEdge')
+        return popup(
+          '移除关系',
+          `<form data-job="removeEdge"><input name="edgeId" type="hidden" value="${id}"><p>只移除这条关系，两条结论都会保留。</p>${submit('确认移除')}</form>`,
+        );
+      await save('relation.review', { edgeId: id, accept: a === 'accept' });
+      modal.close();
+      return;
+    case 'review': {
+      const prompt = `请用 $coding-branch 审阅「${p.name}」项目（ID ${p.id}）的结论。检查哪些纠正或覆盖了旧结论，哪些互相冲突、包含、补充或支持。注明范围、证据和判断依据，证据不足时标成待核对。请通过 propose_relation 把新关系作为建议提交给我审核。`;
+      return popup(
+        '交给 Codex 审阅',
+        `<p>在已安装 CodingBranch 插件的 Codex 对话里发送这段话，之后回这里审核建议。</p><textarea readonly id="reviewPrompt">${e(prompt)}</textarea><div class="actions">${btn('copyReview', 'Copy', '复制审阅请求', 'primary')}${p.thread ? link(p.thread) : ''}</div><p class="hint">本地插件需要更新至 0.2.0。这里只复制请求，不会自动发送对话或调用模型。</p>`,
+      );
+    }
+    case 'copyReview': {
+      const field = $('#reviewPrompt');
+      field.select();
+      try {
+        await navigator.clipboard.writeText(field.value);
+        modal.close();
+        tell('已复制审阅请求');
+      } catch {
+        field.focus();
+        field.select();
+      }
+      return;
+    }
+  }
+}
+async function extraSubmit(job, fields, data) {
+  switch (job) {
+    case 'unpin':
+      await save('source.remove', fields);
+      break;
+    case 'verify':
+      await save('task.edit', { ...taskContext, done: true, basis: fields.basis });
+      return stepDialog(taskContext.taskId);
+    case 'removeTask':
+      await save('task.remove', taskContext);
+      return detail(taskContext.branchId);
+    case 'upload': {
+      const file = fields.file;
+      if (file.size > 60000) throw Error('请选择不超过 60 KB 的表格');
+      const table = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      const id = await save('source.table', { branchId: active, name: file.name, table });
+      return showOutput(null, id);
+    }
+    case 'finding': {
+      const id = await save(fields.final ? 'branch.finish' : 'finding.add', {
+        branchId: active,
+        ...fields,
+        sourceIds: data.getAll('sources'),
+        taskIds: data.getAll('tasks'),
+      });
+      return showFinding(id);
+    }
+    case 'edge':
+      await save('relation.add', fields);
+      modal.close();
+      return act('relations');
+    case 'removeEdge':
+      await save('relation.review', { ...fields, accept: false });
+      break;
+  }
+  modal.close();
+}

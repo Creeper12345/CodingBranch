@@ -1,0 +1,12 @@
+{
+  "name": "coding-branch",
+  "version": "0.1.0",
+  "description": "Manage project questions and bring evidence back to the main decision.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "CodingBranch",
+    "shortDescription": "记录支线问题、推进步骤与汇总结论",
+    "defaultPrompt": ["我的项目还有哪些问题没解决？"]
+  }
+}

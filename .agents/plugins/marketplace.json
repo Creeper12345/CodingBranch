@@ -1,0 +1,10 @@
+{
+  "name": "codingbranch-local",
+  "interface": { "displayName": "CodingBranch" },
+  "plugins": [{
+    "name": "coding-branch",
+    "source": { "source": "local", "path": "./plugins/coding-branch" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+    "category": "Productivity"
+  }]
+}

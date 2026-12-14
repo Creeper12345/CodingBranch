@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+.env*
+*.sqlite*
+*.db*
+*.log
+.codingbranch/
+coverage/
+playwright-report/
+test-results/

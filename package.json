@@ -1,0 +1,13 @@
+{
+  "name": "codingbranch",
+  "version": "0.1.0",
+  "description": "Local-first branching workspace for Codex conversations",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "mcp": "node plugins/coding-branch/mcp.mjs",
+    "test": "node --test test/*.test.js"
+  }
+}

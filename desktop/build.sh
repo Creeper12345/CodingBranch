@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-target="dist/CodingBranch.app"
+target="${1:-dist}/CodingBranch.app"
 base="$target/Contents"
 res="$base/Resources"
 mkdir -p "$base/MacOS" "$res"/{public,src,plugins/coding-branch}
@@ -12,6 +12,6 @@ cp package.json "$res/"
 node -p 'process.execPath' > "$res/node-path"
 command -v codex > "$res/codex-path" || true
 cp desktop/Info.plist "$base/Info.plist"
-xcrun swiftc -swift-version 5 -module-cache-path "$PWD/dist/SwiftCache" desktop/main.swift -o "$base/MacOS/CodingBranch"
+xcrun swiftc -target "$(uname -m)-apple-macosx13.0" -swift-version 5 -module-cache-path "$PWD/dist/SwiftCache" desktop/main.swift desktop/Dictation.swift -o "$base/MacOS/CodingBranch"
 codesign --force --sign - "$target"
 echo "$PWD/$target"

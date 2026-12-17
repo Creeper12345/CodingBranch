@@ -16,6 +16,15 @@ cd CodingBranch
 - **macOS 独立窗口**　安装 Xcode 命令行工具后执行 `npm run desktop`。也可以执行 `npm run build:mac`，此后双击 `dist/CodingBranch.app`。本地构建面向 macOS 13 及以上，使用 AppKit 和 WKWebView，依赖本机的 Node.js。窗口会启动自己的本地服务，关窗时一同退出。
 - **浏览器**　执行 `npm start`，打开 [本地工作台](http://127.0.0.1:4317)。用 Ctrl+C 关闭服务。两种方式默认共用同一个项目库。
 
+## 普通话语音输入
+
+点输入框右侧的麦克风，看到「正在听写」后说话。点「完成」或停止图标把文字填到光标处，选中的文字会被替换。点「撤销」可还原原文，听写过程中按 Esc 取消。单次最多 60 秒，超出字段字数限制时可先编辑。听写不会提交表单、确认步骤或给 Codex 发消息。
+
+- **Mac 独立窗口**　首次使用时允许麦克风访问。macOS 26 上优先使用已安装的普通话模型和 [SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer)。其他情况下使用系统 [SFSpeechRecognizer](https://developer.apple.com/documentation/speech/sfspeechrecognizer/supportsondevicerecognition) 的本机识别，可能还需允许语音识别。缺少离线支持时会提示检查「系统设置 → 键盘 → 听写」。工作台不保存录音，没有网络识别回退。
+- **浏览器**　页面首次使用时会提示确认。浏览器的 [Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) 可能通过在线服务识别语音。浏览器不支持时，仍可使用键盘或系统听写。
+
+![支线目标输入框下方实时预览普通话听写结果](docs/voice.png)
+
 ## 试一遍从数据到结论
 
 首次启动时会看到虚构的「智能搜索改版」。从旧版升级时，已有项目原样保留。点左上角项目名，选择「新建证据示例」即可单独体验新版。

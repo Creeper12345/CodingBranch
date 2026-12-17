@@ -24,4 +24,7 @@ test('web API requires local origin and a custom header', async (t) => {
   assert.equal(first.projects.length, 1);
   assert.equal((await fetch(url + '/src/server.js')).status, 404);
   assert.equal((await fetch(url + '/')).status, 200);
+  const voice = await fetch(url + '/voice.js');
+  assert.equal(voice.status, 200);
+  assert.match(voice.headers.get('content-type'), /javascript/);
 });

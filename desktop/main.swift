@@ -3,7 +3,7 @@ import WebKit
 
 // A dedicated loopback server exits with this window. The browser version stays independent.
 final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate,
-  WKDownloadDelegate
+  WKDownloadDelegate, WKScriptMessageHandler
 {
   let server = Process()
   let pipe = Pipe()
@@ -11,6 +11,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
   var window: NSWindow!
   var view: WKWebView!
   var home: URL?
+  var dictation: Dictation?
   let resources = Bundle.main.resourceURL!
   let smoke = ProcessInfo.processInfo.arguments.contains("--smoke-test")
 
@@ -51,7 +52,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     window.minSize = NSSize(width: 500, height: 480)
     window.center()
     window.setFrameAutosaveName("Workspace")
-    view = WKWebView()
+    let config = WKWebViewConfiguration()
+    config.userContentController.add(self, name: "dictation")
+    view = WKWebView(frame: .zero, configuration: config)
     view.navigationDelegate = self
     view.uiDelegate = self
     window.contentView = view
@@ -158,12 +161,59 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
       completionHandler(result == .OK ? panel.url : nil)
     }
   }
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    let origin = message.frameInfo.securityOrigin
+    guard message.name == "dictation", message.frameInfo.isMainFrame, message.webView === view,
+      origin.protocol == "http", origin.host == "127.0.0.1", origin.port == home?.port,
+      let data = message.body as? [String: String], let id = data["id"], UUID(uuidString: id) != nil
+    else { return }
+    switch data["action"] {
+    case "start":
+      dictation?.cancel()
+      let session = Dictation(id: id) { [weak self] kind, text in
+        guard let self, self.dictation?.id == id else { return }
+        self.view.callAsyncJavaScript(
+          "window.codingBranchVoice(id, kind, text)",
+          arguments: ["id": id, "kind": kind, "text": text], in: nil, in: .page,
+          completionHandler: nil)
+        if kind == "error" || kind == "done" { self.dictation = nil }
+      }
+      dictation = session
+      session.start()
+    case "stop" where dictation?.id == id: dictation?.stop()
+    case "cancel" where dictation?.id == id: endDictation()
+    default: break
+    }
+  }
+
+  func endDictation() {
+    dictation?.cancel()
+    dictation = nil
+  }
+
+  func applicationDidResignActive(_ notification: Notification) { dictation?.stop() }
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    endDictation()
+  }
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { endDictation() }
+
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     if smoke {
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-        webView.evaluateJavaScript("document.querySelectorAll('.mainNode').length") { result, _ in
-          guard result as? Int == 1 else { return self.fail("Workspace did not render") }
-          print("PASS native window rendered")
+        webView.evaluateJavaScript(
+          """
+          document.querySelector('[data-act="add"]').click();
+          document.querySelector('.mainNode') !== null &&
+            !!window.webkit.messageHandlers.dictation && typeof window.codingBranchVoice === 'function' &&
+            document.querySelectorAll('dialog .voiceMic').length === 3
+          """
+        ) { result, _ in
+          guard result as? Bool == true else {
+            return self.fail("Workspace or voice buttons did not render")
+          }
+          print("PASS native window, voice bridge and input buttons rendered")
           NSApp.terminate(nil)
         }
       }
@@ -171,6 +221,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   func applicationWillTerminate(_ n: Notification) {
+    endDictation()
+    view.configuration.userContentController.removeScriptMessageHandler(forName: "dictation")
     try? input.fileHandleForWriting.close()
     if server.isRunning { server.terminate() }
   }

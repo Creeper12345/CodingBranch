@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const assets = new Map([
   ['/', 'text/html'],
+  ['/voice.js', 'text/javascript'],
   ['/output.js', 'text/javascript'],
   ['/extra.css', 'text/css'],
   ['/app.js', 'text/javascript'],

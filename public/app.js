@@ -1,3 +1,4 @@
+import { setupVoice } from './voice.js';
 import { renderItem, renderOutput } from './output.js';
 let parentId = null,
   bindingId = null,
@@ -9,6 +10,7 @@ import icons from './icons.js';
 const $ = (q) => document.querySelector(q);
 const root = $('#app'),
   modal = $('#modal');
+const voice = setupVoice(modal);
 let p,
   projects = [],
   cli,
@@ -267,16 +269,18 @@ function history() {
     : '';
 }
 function popup(title, body, wide = false) {
+  voice.reset();
   modal.className = wide ? 'wide' : '';
   modal.innerHTML = `<div class="modalTitle"><h2>${e(title)}</h2>${mini('close', 'X', '关闭')}</div>
     <div class="content">${body}</div>`;
+  voice.attach();
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
   modal.querySelector('[autofocus]')?.focus();
 }
 function field(title, name, value = '', placeholder = '', max = 60, multi = false, optional = false) {
   const attr = `name="${name}" maxlength="${max}" placeholder="${e(placeholder)}" ${optional ? '' : 'required'}`;
-  return `<label class="field">${title}${multi ? `<textarea ${attr}>${e(value)}</textarea>` : `<input ${attr} value="${e(value)}">`}</label>`;
+  return `<div class="field"><label for="edit-${name}">${title}</label>${multi ? `<textarea id="edit-${name}" ${attr}>${e(value)}</textarea>` : `<input id="edit-${name}" ${attr} value="${e(value)}">`}</div>`;
 }
 const submit = (text) =>
   `<footer>${btn('close', '', '取消', 'button')}<button type="submit" class="primary">${text}</button></footer>`;
@@ -573,6 +577,7 @@ async function act(a, id) {
       <h3>从对话分叉</h3><p>点左下角 Codex 关联已有主线，选一轮已结束的对话。多次选择同一轮即可创建平行支线。打开支线后，复制目标到新对话继续。</p>
       <h3>对照结果核对进度</h3><p>支线右下角可继续分支。在对话中选择「查看输出」，收录相关轮次。点步骤只会打开详情，核对后填写依据再确认，可随时撤销，已汇入的快照除外。</p>
       <h3>带着结论回来</h3><p>同一条结论可以引用多轮对话、对应多个步骤。「结论关系」显示版本变化和冲突。选中「作为本支线收尾结论」后即可汇入主线，复制后由你发送到原对话。</p>
+      <h3>语音输入</h3><p>点输入框右侧的麦克风说普通话，点「完成」填入光标处。选中文字可替换，按 Esc 取消听写。每次最多 60 秒，结束后可修改或撤销。Mac 独立窗口使用本机识别，浏览器可能使用在线语音服务。</p>
       <h3>快捷操作</h3><p>拖动画布平移，用底部控件缩放。按 Esc 关闭窗口。数据保存在本机，可导出 Markdown。</p>`,
       );
     case 'codex':

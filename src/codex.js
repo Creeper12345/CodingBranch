@@ -72,7 +72,7 @@ export async function withServer(action) {
   }
   try {
     await rpc('initialize', {
-      clientInfo: { name: 'codingbranch', title: 'CodingBranch', version: '0.2.0' },
+      clientInfo: { name: 'codingbranch', title: 'CodingBranch', version: '0.3.0' },
     });
     send({ method: 'initialized' });
     return await action(rpc);

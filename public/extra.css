@@ -313,3 +313,107 @@ select {
 .edgeBtn.warn {
   color: #a44226;
 }
+
+.voiceField {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.field .voiceField {
+  margin-top: 7px;
+}
+.voiceField input:not([type='checkbox']),
+.voiceField textarea {
+  padding-right: 43px;
+  margin: 0;
+}
+.voiceMic {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  color: #62796e;
+  border-radius: 6px;
+}
+.voiceField:focus-within .voiceMic,
+.voiceMic:hover {
+  color: var(--green);
+  background: var(--tint);
+}
+.voiceMic:disabled,
+.voiceAction:disabled,
+.content [type='submit']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.voiceField.listening .voiceMic {
+  background: var(--green);
+  color: white;
+}
+.voiceField.listening :is(input, textarea) {
+  border-color: #5eaa8f;
+}
+.voicePanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  font-weight: 400;
+  font-size: 12px;
+  color: #426256;
+  margin-top: 6px;
+}
+.voicePanel:empty,
+.voicePreview:empty {
+  display: none;
+}
+.voiceMessage {
+  flex: 1;
+  min-width: 95px;
+}
+.voiceAction {
+  font-weight: 500;
+  color: var(--green);
+  padding: 4px 3px;
+  white-space: nowrap;
+}
+.voiceAction:hover {
+  text-decoration: underline;
+}
+.voicePreview {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: auto;
+  max-height: 104px;
+  font-size: 14px;
+  line-height: 1.65;
+  padding: 8px 12px;
+  background: #f1f8f4;
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+.listening + .voicePanel .voiceMessage::before,
+.stepForm:has(.listening) + .voicePanel .voiceMessage::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-right: 7px;
+  vertical-align: 1px;
+  animation: voicePulse 1.4s ease-in-out infinite;
+}
+@keyframes voicePulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voicePanel .voiceMessage::before {
+    animation: none !important;
+  }
+}
